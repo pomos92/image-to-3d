@@ -275,6 +275,17 @@ function aiImage() {
 let aiStart = 0;
 window.onAiProgress = (m) => status(m + ` (${Math.round((performance.now() - aiStart) / 1000)}초)`);
 window.onAiError = (m) => { status("AI 실패: " + m); setBusy(false); };
+// ---------- 광고: AI로 10번 만들 때마다 전면 광고 ----------
+const AD_EVERY = 10;
+function countAndMaybeShowAd() {
+  let n = 0;
+  try { n = (Number(localStorage.getItem("aiCount")) || 0) + 1; localStorage.setItem("aiCount", String(n)); } catch (e) {}
+  if (n > 0 && n % AD_EVERY === 0 && window.AndroidBridge && window.AndroidBridge.showAd) {
+    setTimeout(() => window.AndroidBridge.showAd(), 1200); // 결과를 잠깐 보여준 뒤
+  }
+}
+window.onAdClosed = () => {};
+
 window.onAiDone = (b64) => {
   try {
     const bin = atob(b64), buf = new Uint8Array(bin.length);
@@ -295,6 +306,7 @@ window.onAiDone = (b64) => {
       let tris = 0;
       wrap.traverse((o) => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
       status(`AI 완료! ${Math.round(tris).toLocaleString()}개 삼각형 · ${Math.round((performance.now() - aiStart) / 1000)}초. 손가락으로 돌려 보세요.`);
+      countAndMaybeShowAd();
       setBusy(false);
     }, (e) => { status("3D 파일을 열지 못했어요: " + e); setBusy(false); });
   } catch (e) { status("3D 파일을 열지 못했어요: " + e.message); setBusy(false); }

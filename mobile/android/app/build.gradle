@@ -10,8 +10,8 @@ android {
         applicationId "com.pomos92.imageto3d"
         minSdk 24
         targetSdk 35
-        versionCode 14
-        versionName "1.5.2"
+        versionCode 15
+        versionName "1.6.0"
     }
 
     // 개인 테스트 배포용 고정 서명 키 (빌드마다 키가 바뀌면 업데이트 설치가 막히므로 저장소에 고정).
@@ -35,4 +35,9 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    // 구글 AdMob 광고 (10번 만들 때마다 전면 광고)
+    implementation "com.google.android.gms:play-services-ads:23.6.0"
 }

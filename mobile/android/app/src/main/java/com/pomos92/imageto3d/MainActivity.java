@@ -19,6 +19,14 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import com.google.android.gms.ads.AdError;
+import com.google.android.gms.ads.AdRequest;
+import com.google.android.gms.ads.FullScreenContentCallback;
+import com.google.android.gms.ads.LoadAdError;
+import com.google.android.gms.ads.MobileAds;
+import com.google.android.gms.ads.interstitial.InterstitialAd;
+import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -27,6 +35,8 @@ public class MainActivity extends Activity {
     private static final int PICK_FILE = 1;
     private WebView web;
     private ValueCallback<Uri[]> pending;
+    private InterstitialAd interstitial;
+    private boolean adLoading;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -68,6 +78,33 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 2);
         }
         web.loadUrl("file:///android_asset/www/index.html");
+
+        // 광고 준비 (실패해도 앱 사용에는 영향 없음)
+        try {
+            MobileAds.initialize(this, status -> loadAd());
+        } catch (Throwable ignored) { }
+    }
+
+    private void loadAd() {
+        if (adLoading || interstitial != null) return;
+        adLoading = true;
+        InterstitialAd.load(this, getString(R.string.admob_interstitial_id), new AdRequest.Builder().build(),
+                new InterstitialAdLoadCallback() {
+                    @Override public void onAdLoaded(InterstitialAd ad) { interstitial = ad; adLoading = false; }
+                    @Override public void onAdFailedToLoad(LoadAdError e) { interstitial = null; adLoading = false; }
+                });
+    }
+
+    /** 전면 광고 보여주기. 닫히거나(또는 준비가 안 됐으면 바로) onAdClosed 를 JS로 알려줌 */
+    private void showAd() {
+        if (interstitial == null) { loadAd(); js("onAdClosed", "none"); return; }
+        InterstitialAd ad = interstitial;
+        interstitial = null;
+        ad.setFullScreenContentCallback(new FullScreenContentCallback() {
+            @Override public void onAdDismissedFullScreenContent() { loadAd(); js("onAdClosed", "shown"); }
+            @Override public void onAdFailedToShowFullScreenContent(AdError e) { loadAd(); js("onAdClosed", "fail"); }
+        });
+        ad.show(this);
     }
 
     @Override
@@ -110,6 +147,11 @@ public class MainActivity extends Activity {
                     js("onAiError", m);
                 }
             }).start();
+        }
+
+        @JavascriptInterface
+        public void showAd() {
+            runOnUiThread(MainActivity.this::showAd);
         }
 
         @JavascriptInterface
