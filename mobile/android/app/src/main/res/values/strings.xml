@@ -4,4 +4,6 @@
     <!-- AdMob: 지금은 구글 공식 '테스트' ID. 실제 수익을 내려면 AdMob에서 받은 ID로 바꿔야 함 -->
     <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
     <string name="admob_interstitial_id" translatable="false">ca-app-pub-3940256099942544/1033173712</string>
+    <!-- 우리 서버 주소 (Cloudflare Workers). 비워 두면 예전처럼 Hugging Face 무료 AI 를 씀 -->
+    <string name="server_url" translatable="false"></string>
 </resources>
