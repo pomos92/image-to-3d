@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, "claude/**"]
     paths: ["mobile/**", ".github/workflows/build-android.yml"]
   workflow_dispatch:
 
@@ -32,23 +32,27 @@ jobs:
         with:
           gradle-version: "8.10.2"
       - name: Build APK
-        run: gradle -p mobile/android assembleRelease --no-daemon
+        run: gradle -p mobile/android assembleRelease bundleRelease --no-daemon
       - name: Collect
         run: |
           cp mobile/android/app/build/outputs/apk/release/app-release.apk ImageTo3D.apk
-          ls -la ImageTo3D.apk
+          cp mobile/android/app/build/outputs/bundle/release/app-release.aab ImageTo3D.aab
+          ls -la ImageTo3D.apk ImageTo3D.aab
       - uses: actions/upload-artifact@v4
         with:
           name: ImageTo3D-android
-          path: ImageTo3D.apk
-      - name: Publish APK to android-build branch
-        if: github.ref == 'refs/heads/main'
+          path: |
+            ImageTo3D.apk
+            ImageTo3D.aab
+      - name: Publish APK to android-build branch (main) or android-build-preview (other branches)
         run: |
-          mkdir out && cp ImageTo3D.apk out/ && cd out
+          BR=android-build
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then BR=android-build-preview; fi
+          mkdir out && cp ImageTo3D.apk ImageTo3D.aab out/ && cd out
           sha256sum ImageTo3D.apk | cut -d' ' -f1 > ImageTo3D.apk.sha256
           echo "${GITHUB_SHA}" > COMMIT
-          git init -q -b android-build
+          git init -q -b "$BR"
           git config user.name "github-actions[bot]"
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
           git add -A && git commit -qm "Android build ${GITHUB_SHA}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}" android-build
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}" "$BR"

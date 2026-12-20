@@ -234,6 +234,7 @@ renderer.domElement.addEventListener("pointerup", (e) => {
 function setBusy(b) {
   $("ai").disabled = b || !img;
   $("pick").disabled = b;
+  for (const id of ["eng-basic", "eng-premium", "buy"]) $(id).disabled = b;
 }
 
 // ---------- AI로 만들기 (클라우드, 앱 전용) ----------
@@ -280,7 +281,9 @@ const AD_EVERY = 10;
 function countAndMaybeShowAd() {
   let n = 0;
   try { n = (Number(localStorage.getItem("aiCount")) || 0) + 1; localStorage.setItem("aiCount", String(n)); } catch (e) {}
-  if (n > 0 && n % AD_EVERY === 0 && window.AndroidBridge && window.AndroidBridge.showAd) {
+  let paid = false;
+  try { paid = localStorage.getItem("paid") === "1"; } catch (e) {}
+  if (!paid && n > 0 && n % AD_EVERY === 0 && window.AndroidBridge && window.AndroidBridge.showAd) {
     setTimeout(() => window.AndroidBridge.showAd(), 1200); // 결과를 잠깐 보여준 뒤
   }
 }
@@ -315,12 +318,99 @@ window.onAiDone = (b64) => {
 $("ai").addEventListener("click", () => {
   if (!img) return;
   if (!hasBridge) { status("AI 기능은 안드로이드 앱에서만 쓸 수 있어요."); return; }
+  if (serverMode && credits[engine] <= 0) {
+    status(engine === "premium" ? "고급 AI 횟수가 없어요. 충전해 주세요." : "남은 횟수가 없어요. 충전해 주세요.");
+    openShop();
+    return;
+  }
   setBusy(true);
   aiStart = performance.now();
   status("AI 준비 중...");
   const { b64, name } = aiImage();
-  window.AndroidBridge.aiGenerate(b64, name, savedToken() || window.DEFAULT_HF_TOKEN || "");
+  if (serverMode) window.AndroidBridge.aiGenerateServer(b64, name.endsWith(".png") ? "image/png" : "image/jpeg", engine);
+  else window.AndroidBridge.aiGenerate(b64, name, savedToken() || window.DEFAULT_HF_TOKEN || "");
 });
+
+// ---------- 유료(서버) 모드: 남은 횟수, 엔진 고르기, 충전 ----------
+const serverMode = !!(window.AndroidBridge && window.AndroidBridge.serverMode && window.AndroidBridge.serverMode());
+const credits = { basic: 0, premium: 0 };
+let engine = "basic";
+try { if (localStorage.getItem("engine") === "premium") engine = "premium"; } catch (e) {}
+const PRODUCT_LABELS = {
+  basic_50: ["일반 AI 50회", "basic"],
+  basic_100: ["일반 AI 100회", "basic"],
+  premium_10: ["고급 AI 10회", "premium"],
+};
+function showCredits() {
+  $("cnt-basic").textContent = `남은 ${credits.basic}회`;
+  $("cnt-premium").textContent = `남은 ${credits.premium}회`;
+  $("eng-basic").classList.toggle("on", engine === "basic");
+  $("eng-premium").classList.toggle("on", engine === "premium");
+  $("ai").textContent = engine === "premium" ? "고급 AI로 3D 만들기" : "AI로 3D 만들기";
+}
+function pickEngine(e) {
+  engine = e;
+  try { localStorage.setItem("engine", e); } catch (err) {}
+  showCredits();
+}
+function openShop() {
+  $("shop").hidden = false;
+  $("shopmsg").textContent = "";
+  window.AndroidBridge.shop();
+}
+if (serverMode) {
+  $("engines").hidden = false;
+  $("acctbox").hidden = false;
+  $("hfbox").hidden = true;
+  $("eng-basic").addEventListener("click", () => pickEngine("basic"));
+  $("eng-premium").addEventListener("click", () => pickEngine("premium"));
+  $("buy").addEventListener("click", openShop);
+  $("shopclose").addEventListener("click", () => { $("shop").hidden = true; });
+  $("shop").addEventListener("click", (ev) => { if (ev.target === $("shop")) $("shop").hidden = true; });
+  $("copycode").addEventListener("click", () => {
+    const c = $("mycode").textContent;
+    if (navigator.clipboard) navigator.clipboard.writeText(c).then(() => status("복구 코드를 복사했어요."), () => status("복사가 안 되면 코드를 길게 눌러 복사해 주세요."));
+  });
+  $("restorebtn").addEventListener("click", () => {
+    const c = $("restoreinput").value.trim();
+    if (!/^u[A-Za-z0-9_-]{20,40}$/.test(c)) { status("복구 코드 모양이 이상해요."); return; }
+    status("복구하는 중...");
+    window.AndroidBridge.restoreCode(c);
+  });
+  showCredits();
+  window.AndroidBridge.account();
+}
+window.onAccount = (txt) => {
+  try {
+    const a = JSON.parse(txt);
+    if (typeof a.basic === "number") credits.basic = a.basic;
+    if (typeof a.premium === "number") credits.premium = a.premium;
+    if (a.user) $("mycode").textContent = a.user;
+    if (a.granted) { try { localStorage.setItem("paid", "1"); } catch (e) {} }
+    showCredits();
+  } catch (e) {}
+};
+window.onAccountError = (m) => status("서버에 연결하지 못했어요: " + m);
+window.onNoCredits = (m) => { status(m); setBusy(false); openShop(); };
+window.onShopMessage = (m) => { $("shopmsg").textContent = m; status(m); };
+window.onShop = (txt) => {
+  let list = [];
+  try { list = JSON.parse(txt); } catch (e) {}
+  const box = $("shoplist");
+  box.innerHTML = "";
+  if (!list.length) { box.innerHTML = '<div class="hint">아직 살 수 있는 상품이 없어요. (구글 플레이에서 설치한 앱에서만 결제돼요)</div>'; return; }
+  const order = Object.keys(PRODUCT_LABELS);
+  list.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  for (const p of list) {
+    const b = document.createElement("button");
+    const label = (PRODUCT_LABELS[p.id] || [p.title])[0];
+    b.innerHTML = `<b></b><span></span>`;
+    b.querySelector("b").textContent = label;
+    b.querySelector("span").textContent = p.price;
+    b.addEventListener("click", () => { $("shopmsg").textContent = "결제 창을 여는 중..."; window.AndroidBridge.buy(p.id); });
+    box.appendChild(b);
+  }
+};
 
 // ---------- 저장 ----------
 function stamp() {
